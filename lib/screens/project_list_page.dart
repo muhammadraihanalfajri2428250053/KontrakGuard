@@ -1,0 +1,545 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/project_models.dart';
+import 'dashboard_page.dart';
+
+class ProjectListPage extends StatefulWidget {
+  const ProjectListPage({super.key});
+
+  @override
+  State<ProjectListPage> createState() => _ProjectListPageState();
+}
+
+class _ProjectListPageState extends State<ProjectListPage> {
+  static const String _storageKey = 'kontrak_guard_projects_v2';
+  late List<ProjectModel> _projects;
+
+  @override
+  void initState() {
+    super.initState();
+    _projects = _defaultProjects();
+    _loadProjects();
+  }
+
+  List<ProjectModel> _defaultProjects() => [
+        ProjectModel(
+          id: 'P1',
+          projectName: 'Pengecoran Jalan Ruas Betung - Sekayu',
+          contractorName: 'CV. Agoestien',
+          location: 'Kab. Musi Banyuasin, Sumsel',
+          isCompleted: false,
+          budgetItems: [
+            BudgetItem(
+              id: 'B1',
+              category: 'Material Beton Ready Mix K-350',
+              rabAmount: 1200000000,
+              expenses: [
+                ExpenseRecord(
+                  id: 'E1',
+                  description: 'Batching Plant Tahap 1 (180 m3)',
+                  amount: 650000000,
+                  dateLabel: '10 Nov 2026',
+                ),
+                ExpenseRecord(
+                  id: 'E2',
+                  description: 'Batching Plant Tahap 2 (125 m3)',
+                  amount: 460000000,
+                  dateLabel: '18 Nov 2026',
+                ),
+              ],
+            ),
+            BudgetItem(
+              id: 'B2',
+              category: 'Sewa Truk Mixer & Alat Berat Cor',
+              rabAmount: 450000000,
+              expenses: [
+                ExpenseRecord(
+                  id: 'E3',
+                  description: 'Sewa Concrete Pump & Vibrator',
+                  amount: 250000000,
+                  dateLabel: '12 Nov 2026',
+                ),
+                ExpenseRecord(
+                  id: 'E4',
+                  description: 'Lembur Truk Molen & BBM Solar',
+                  amount: 225000000,
+                  dateLabel: '20 Nov 2026',
+                ),
+              ],
+            ),
+            BudgetItem(
+              id: 'B3',
+              category: 'Upah Pekerja Konstruksi & Mandor',
+              rabAmount: 350000000,
+              expenses: [
+                ExpenseRecord(
+                  id: 'E5',
+                  description: 'Upah Borongan Minggu 1 - 2',
+                  amount: 210000000,
+                  dateLabel: '15 Nov 2026',
+                ),
+              ],
+            ),
+          ],
+          workTasks: [
+            WorkTask(
+              id: 'W101',
+              title: 'Pemadatan Lapis Pondasi Agregat (LPA)',
+              weekLabel: 'Minggu ke-2',
+              targetProgress: 100,
+              actualProgress: 100,
+              isCompleted: true,
+            ),
+            WorkTask(
+              id: 'W102',
+              title: 'Pengecoran Rigid Pavement Segmen 1',
+              weekLabel: 'Minggu ke-3',
+              targetProgress: 60,
+              actualProgress: 55,
+            ),
+          ],
+        ),
+        ProjectModel(
+          id: 'P2',
+          projectName: 'Peningkatan Jalan Poros & Saluran Drainase',
+          contractorName: 'CV. Putra Bersaudara',
+          location: 'Kab. Banyuasin, Sumsel',
+          isCompleted: false,
+          budgetItems: [
+            BudgetItem(
+              id: 'B201',
+              category: 'Material Besi Wiremesh & Bekisting',
+              rabAmount: 600000000,
+              expenses: [
+                ExpenseRecord(
+                  id: 'E201',
+                  description: 'Pembelian Wiremesh M8 & Besi Dowel',
+                  amount: 390000000,
+                  dateLabel: '14 Nov 2026',
+                ),
+              ],
+            ),
+          ],
+          workTasks: [
+            WorkTask(
+              id: 'W1',
+              title: 'Pembesian & Pemasangan Bekisting Jalan',
+              weekLabel: 'Minggu ke-3',
+              targetProgress: 50,
+              actualProgress: 30,
+            ),
+            WorkTask(
+              id: 'W2',
+              title: 'Pengecoran Pondasi & Saluran Drainase',
+              weekLabel: 'Minggu ke-3',
+              targetProgress: 70,
+              actualProgress: 62,
+            ),
+            WorkTask(
+              id: 'W3',
+              title: 'Pembersihan Lahan & Pengukuran Awal',
+              weekLabel: 'Minggu ke-1',
+              targetProgress: 100,
+              actualProgress: 100,
+              isCompleted: true,
+            ),
+          ],
+        ),
+      ];
+
+  Future<void> _loadProjects() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    if (raw != null) {
+      final decoded = jsonDecode(raw) as List;
+      setState(() {
+        _projects = decoded.map((e) => ProjectModel.fromJson(e)).toList();
+      });
+    }
+  }
+
+  Future<void> _saveProjects() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _storageKey,
+      jsonEncode(_projects.map((p) => p.toJson()).toList()),
+    );
+  }
+
+  Future<void> _resetDemo() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_storageKey);
+    setState(() {
+      _projects = _defaultProjects();
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Daftar proyek dikembalikan ke simulasi awal.')),
+      );
+    }
+  }
+
+  void _showProjectFormDialog({ProjectModel? existing}) {
+    final nameCtrl = TextEditingController(text: existing?.projectName ?? '');
+    final contractorCtrl =
+        TextEditingController(text: existing?.contractorName ?? '');
+    final locCtrl = TextEditingController(text: existing?.location ?? '');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? 'Tambah Proyek Baru' : 'Edit Info Proyek'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Proyek Tender (LPSE)',
+                  hintText: 'Misal: Pengecoran Jalan Lingkar Timur',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: contractorCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Perusahaan Kontraktor',
+                  hintText: 'Misal: CV. Agoestien',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: locCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Lokasi Proyek',
+                  hintText: 'Misal: Palembang, Sumsel',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final pName = nameCtrl.text.trim();
+              final cName = contractorCtrl.text.trim();
+              final loc = locCtrl.text.trim();
+              if (pName.isNotEmpty && cName.isNotEmpty) {
+                setState(() {
+                  if (existing == null) {
+                    _projects.insert(
+                      0,
+                      ProjectModel(
+                        id: 'P${DateTime.now().millisecondsSinceEpoch}',
+                        projectName: pName,
+                        contractorName: cName,
+                        location: loc.isEmpty ? 'Sumatera Selatan' : loc,
+                        budgetItems: [],
+                        workTasks: [],
+                      ),
+                    );
+                  } else {
+                    existing.projectName = pName;
+                    existing.contractorName = cName;
+                    existing.location = loc.isEmpty ? 'Sumatera Selatan' : loc;
+                  }
+                });
+                _saveProjects();
+                Navigator.pop(ctx);
+              }
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteProject(ProjectModel project) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Proyek?'),
+        content: Text(
+          'Yakin ingin menghapus "${project.projectName}"? Seluruh data RAB dan progres di dalamnya akan terhapus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () {
+              setState(() {
+                _projects.removeWhere((p) => p.id == project.id);
+              });
+              _saveProjects();
+              Navigator.pop(ctx);
+            },
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeCount = _projects.where((p) => !p.isCompleted).length;
+    final doneCount = _projects.where((p) => p.isCompleted).length;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'KontrakGuard',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+        actions: [
+          IconButton(
+            tooltip: 'Reset Data Simulasi',
+            icon: const Icon(Icons.restart_alt),
+            onPressed: _resetDemo,
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showProjectFormDialog(),
+        icon: const Icon(Icons.add_business),
+        label: const Text('Proyek Baru'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+        children: [
+          const Text(
+            'Pilih Proyek Kontraktor',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$activeCount Proyek Berjalan • $doneCount Proyek Selesai',
+            style: const TextStyle(fontSize: 13, color: Colors.black54),
+          ),
+          const SizedBox(height: 14),
+          if (_projects.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(
+                  child: Text(
+                    'Belum ada proyek. Tekan tombol "+ Proyek Baru" di bawah.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            )
+          else
+            ..._projects.map((project) => _buildProjectCard(project)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProjectCard(ProjectModel project) {
+    final bool hasAlert = !project.isCompleted &&
+        (project.criticalBudgetCount > 0 || project.delayedTaskCount > 0);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      elevation: project.isCompleted ? 0.5 : 2,
+      color: project.isCompleted ? Colors.grey.shade100 : null,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => MainDashboardPage(
+                project: project,
+                onDataChanged: () {
+                  _saveProjects();
+                  setState(() {});
+                },
+              ),
+            ),
+          );
+          setState(() {});
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: project.isCompleted
+                                ? Colors.teal.shade700
+                                : Theme.of(context).colorScheme.primary,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            project.contractorName,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          project.projectName,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            decoration: project.isCompleted
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          project.location,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    onSelected: (value) {
+                      if (value == 'toggle_done') {
+                        setState(() {
+                          project.isCompleted = !project.isCompleted;
+                        });
+                        _saveProjects();
+                      } else if (value == 'edit') {
+                        _showProjectFormDialog(existing: project);
+                      } else if (value == 'delete') {
+                        _confirmDeleteProject(project);
+                      }
+                    },
+                    itemBuilder: (ctx) => [
+                      PopupMenuItem(
+                        value: 'toggle_done',
+                        child: Row(
+                          children: [
+                            Icon(
+                              project.isCompleted
+                                  ? Icons.replay
+                                  : Icons.check_circle_outline,
+                              size: 18,
+                              color: Colors.teal,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              project.isCompleted
+                                  ? 'Buka Kembali Proyek'
+                                  : 'Tandai Proyek Selesai',
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 18),
+                            SizedBox(width: 8),
+                            Text('Edit Info Proyek'),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                            SizedBox(width: 8),
+                            Text('Hapus Proyek', style: TextStyle(color: Colors.red)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Total RAB: ${formatRupiah(project.totalRab)}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  if (project.isCompleted)
+                    const Text(
+                      'STATUS: SELESAI',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.teal,
+                      ),
+                    )
+                  else if (hasAlert)
+                    Text(
+                      '${project.criticalBudgetCount} Biaya Kritis • ${project.delayedTaskCount} Tertinggal',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.red.shade700,
+                      ),
+                    )
+                  else
+                    const Text(
+                      'Kondisi Aman',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'Ketuk untuk masuk ke detail RAB & Progres →',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
