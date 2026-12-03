@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 import '../models/project_models.dart';
+import '../services/csv_report_service.dart';
+import '../services/pdf_report_service.dart';
+import '../services/word_report_service.dart';
+
+enum ExportFileFormat { pdf, docx, csv }
 
 class MainDashboardPage extends StatefulWidget {
   final ProjectModel project;
+  final bool isDirectorMode;
   final VoidCallback onDataChanged;
 
   const MainDashboardPage({
     super.key,
     required this.project,
+    required this.isDirectorMode,
     required this.onDataChanged,
   });
 
@@ -17,15 +24,16 @@ class MainDashboardPage extends StatefulWidget {
 
 class _MainDashboardPageState extends State<MainDashboardPage> {
   int _selectedIndex = 0;
+  bool _isExporting = false;
 
   ProjectModel get _project => widget.project;
+  bool get _isDirector => widget.isDirectorMode;
 
   void _notifyChanged() {
     setState(() {});
     widget.onDataChanged();
   }
 
-  // Urutkan pekerjaan: yang aktif & paling terlambat di atas, yang Selesai di paling bawah
   List<WorkTask> get _prioritizedTasks {
     final sorted = List<WorkTask>.from(_project.workTasks);
     sorted.sort((a, b) {
@@ -35,6 +43,353 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
       return a.variance.compareTo(b.variance);
     });
     return sorted;
+  }
+
+  // ==========================================
+  // DIALOG SAVE AS (PILIH NAMA & FORMAT FILE)
+  // ==========================================
+
+  void _showSaveAsDialog() {
+    final defaultName =
+        'Laporan_${_project.contractorName.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')}';
+    final fileNameCtrl = TextEditingController(text: defaultName);
+    ExportFileFormat selectedFormat = ExportFileFormat.docx;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.save_as, color: Color(0xFF1D4ED8)),
+              SizedBox(width: 8),
+              Text('Save As (Simpan Dokumen)'),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: fileNameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama File',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.edit_document),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Pilih Format Dokumen:',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                _buildFormatOptionTile(
+                  title: 'Microsoft Word (.docx)',
+                  subtitle: 'Bisa diedit di Word, Google Docs & WPS',
+                  icon: Icons.description,
+                  iconColor: const Color(0xFF1D4ED8),
+                  value: ExportFileFormat.docx,
+                  groupValue: selectedFormat,
+                  onChanged: (val) =>
+                      setDialogState(() => selectedFormat = val),
+                ),
+                const SizedBox(height: 6),
+                _buildFormatOptionTile(
+                  title: 'PDF Document (.pdf)',
+                  subtitle: 'Siap cetak & lampiran resmi terkunci',
+                  icon: Icons.picture_as_pdf,
+                  iconColor: Colors.red.shade700,
+                  value: ExportFileFormat.pdf,
+                  groupValue: selectedFormat,
+                  onChanged: (val) =>
+                      setDialogState(() => selectedFormat = val),
+                ),
+                const SizedBox(height: 6),
+                _buildFormatOptionTile(
+                  title: 'Excel Spreadsheet (.csv)',
+                  subtitle: 'Tabel data mentah untuk Microsoft Excel',
+                  icon: Icons.table_chart,
+                  iconColor: Colors.green.shade700,
+                  value: ExportFileFormat.csv,
+                  groupValue: selectedFormat,
+                  onChanged: (val) =>
+                      setDialogState(() => selectedFormat = val),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                final cleanName = fileNameCtrl.text.trim();
+                Navigator.pop(ctx);
+                _executeSaveAs(
+                  format: selectedFormat,
+                  customFileName: cleanName.isEmpty ? defaultName : cleanName,
+                );
+              },
+              icon: const Icon(Icons.download, size: 18),
+              label: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormatOptionTile({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color iconColor,
+    required ExportFileFormat value,
+    required ExportFileFormat groupValue,
+    required ValueChanged<ExportFileFormat> onChanged,
+  }) {
+    final isSelected = value == groupValue;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => onChanged(value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFFEFF6FF) : Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF1D4ED8) : Colors.grey.shade300,
+            width: isSelected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: iconColor, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              isSelected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_off,
+              color: isSelected ? const Color(0xFF1D4ED8) : Colors.grey,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _executeSaveAs({
+    required ExportFileFormat format,
+    required String customFileName,
+  }) async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+
+    try {
+      final box = context.findRenderObject() as RenderBox?;
+      final origin = box != null
+          ? (box.localToGlobal(Offset.zero) & box.size)
+          : const Rect.fromLTWH(0, 0, 100, 100);
+
+      if (format == ExportFileFormat.pdf) {
+        await PdfReportService.generateAndPreviewProjectReport(
+          project: _project,
+          customFileName: customFileName,
+        );
+      } else if (format == ExportFileFormat.docx) {
+        final savedPath = await WordReportService.generateAndShareWordReport(
+          project: _project,
+          customFileName: customFileName,
+          sharePositionOrigin: origin,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('File Word tersimpan:\n$savedPath'),
+              backgroundColor: const Color(0xFF1D4ED8),
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+      } else if (format == ExportFileFormat.csv) {
+        final savedPath = await CsvReportService.generateAndShareCsvReport(
+          project: _project,
+          customFileName: customFileName,
+          sharePositionOrigin: origin,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('File Excel (CSV) tersimpan:\n$savedPath'),
+              backgroundColor: const Color(0xFF1D4ED8),
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan dokumen: $e'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  // Tombol Save As: Putih saat diam, berubah BIRU SOLID saat hover atau ditekan
+  Widget _buildSaveAsButton() {
+    const primaryBlue = Color(0xFF1D4ED8);
+    const darkNavy = Color(0xFF1E3A8A);
+
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: _isExporting ? null : _showSaveAsDialog,
+        icon: const Icon(Icons.save_as, size: 20),
+        label: Text(
+          _isExporting ? 'Menyimpan Dokumen...' : 'Save As... (PDF / Word / Excel)',
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+        ),
+        style: ButtonStyle(
+          padding: const MaterialStatePropertyAll(
+            EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+          ),
+          shape: MaterialStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          ),
+          backgroundColor: MaterialStateProperty.resolveWith((states) {
+            if (states.contains(MaterialState.pressed) ||
+                states.contains(MaterialState.hovered) ||
+                states.contains(MaterialState.focused)) {
+              return primaryBlue;
+            }
+            return Colors.white;
+          }),
+          foregroundColor: MaterialStateProperty.resolveWith((states) {
+            if (states.contains(MaterialState.pressed) ||
+                states.contains(MaterialState.hovered) ||
+                states.contains(MaterialState.focused)) {
+              return Colors.white;
+            }
+            return darkNavy;
+          }),
+          side: MaterialStateProperty.resolveWith((states) {
+            if (states.contains(MaterialState.pressed) ||
+                states.contains(MaterialState.hovered) ||
+                states.contains(MaterialState.focused)) {
+              return const BorderSide(color: primaryBlue, width: 1.5);
+            }
+            return const BorderSide(color: Color(0xFF94A3B8), width: 1.2);
+          }),
+          overlayColor: const MaterialStatePropertyAll(Color(0xFF1E40AF)),
+        ),
+      ),
+    );
+  }
+
+  // ==========================================
+  // DIALOG PENGATURAN KOP PER PROYEK
+  // ==========================================
+
+  void _showProjectKopDialog() {
+    final compCtrl = TextEditingController(text: _project.contractorName);
+    final dirCtrl = TextEditingController(text: _project.directorName);
+    final npwpCtrl = TextEditingController(text: _project.npwp);
+    final addrCtrl = TextEditingController(text: _project.companyAddress);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pengaturan KOP Dokumen Proyek'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: compCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Badan Usaha (CV / PT)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: dirCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Direktur / Penanggung Jawab',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: npwpCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'NPWP Perusahaan',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: addrCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Alamat Kantor Perusahaan',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (compCtrl.text.trim().isNotEmpty) {
+                _project.contractorName = compCtrl.text.trim();
+              }
+              if (dirCtrl.text.trim().isNotEmpty) {
+                _project.directorName = dirCtrl.text.trim();
+              }
+              _project.npwp = npwpCtrl.text.trim();
+              _project.companyAddress = addrCtrl.text.trim();
+              _notifyChanged();
+              Navigator.pop(ctx);
+            },
+            child: const Text('Simpan KOP'),
+          ),
+        ],
+      ),
+    );
   }
 
   // ==========================================
@@ -60,7 +415,6 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
               controller: nameCtrl,
               decoration: const InputDecoration(
                 labelText: 'Nama Pos Biaya',
-                hintText: 'Misal: Uji Lab Kualitas Beton',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -70,7 +424,6 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 labelText: 'Pagu Anggaran RAB (Rp)',
-                hintText: 'Misal: 75000000',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -115,9 +468,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Pos RAB?'),
-        content: Text(
-          'Hapus pos biaya "${item.category}" beserta seluruh riwayat pengeluarannya?',
-        ),
+        content: Text('Hapus pos biaya "${item.category}"?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -155,7 +506,6 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
               controller: descCtrl,
               decoration: const InputDecoration(
                 labelText: 'Keterangan Pengeluaran',
-                hintText: 'Misal: Tambahan 2 Truk Ready Mix',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -165,7 +515,6 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 labelText: 'Nominal (Rp)',
-                hintText: 'Misal: 35000000',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -216,10 +565,11 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                 'Riwayat Pengeluaran: ${item.category}',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
-              const Text(
-                'Tekan ikon tempat sampah jika ada pengeluaran yang salah input.',
-                style: TextStyle(fontSize: 12, color: Colors.black54),
-              ),
+              if (!_isDirector)
+                const Text(
+                  'Mode Admin Lapangan: Penghapusan riwayat dikunci oleh Direktur.',
+                  style: TextStyle(fontSize: 11, color: Colors.orange),
+                ),
               const Divider(),
               if (item.expenses.isEmpty)
                 const Padding(
@@ -245,19 +595,20 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                               formatRupiah(exp.amount),
                               style: const TextStyle(fontWeight: FontWeight.bold),
                             ),
-                            IconButton(
-                              tooltip: 'Hapus Catatan Ini',
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                color: Colors.red,
-                                size: 20,
+                            if (_isDirector)
+                              IconButton(
+                                tooltip: 'Hapus Catatan Ini',
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: Colors.red,
+                                  size: 20,
+                                ),
+                                onPressed: () {
+                                  item.expenses.removeAt(index);
+                                  setSheetState(() {});
+                                  _notifyChanged();
+                                },
                               ),
-                              onPressed: () {
-                                item.expenses.removeAt(index);
-                                setSheetState(() {});
-                                _notifyChanged();
-                              },
-                            ),
                           ],
                         ),
                       );
@@ -298,7 +649,6 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                   controller: titleCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Nama Item Pekerjaan',
-                    hintText: 'Misal: Pengecoran Rigid Beton Segmen B',
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -377,7 +727,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Item Pekerjaan?'),
-        content: Text('Yakin ingin menghapus "${task.title}" dari jadwal?'),
+        content: Text('Yakin ingin menghapus "${task.title}"?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -437,11 +787,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
             FilledButton(
               onPressed: () {
                 task.actualProgress = tempProgress;
-                if (tempProgress >= 100) {
-                  task.isCompleted = true;
-                } else {
-                  task.isCompleted = false;
-                }
+                task.isCompleted = tempProgress >= 100;
                 _notifyChanged();
                 Navigator.pop(ctx);
               },
@@ -472,15 +818,28 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
           children: [
             Text(
               _project.projectName,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
             Text(
-              _project.contractorName,
-              style: const TextStyle(fontSize: 12),
+              '${_project.contractorName} (${_isDirector ? "Direktur" : "Admin"})',
+              style: const TextStyle(fontSize: 11),
             ),
           ],
         ),
         backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+        actions: [
+          if (_isDirector)
+            IconButton(
+              tooltip: 'Atur KOP Proyek Ini',
+              icon: const Icon(Icons.business),
+              onPressed: _showProjectKopDialog,
+            ),
+          IconButton(
+            tooltip: 'Save As (PDF / Word / Excel)',
+            icon: const Icon(Icons.save_as),
+            onPressed: _showSaveAsDialog,
+          ),
+        ],
       ),
       body: pages[_selectedIndex],
       floatingActionButton: _buildContextFab(),
@@ -509,6 +868,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
   }
 
   Widget? _buildContextFab() {
+    if (!_isDirector) return null;
     if (_selectedIndex == 1) {
       return FloatingActionButton.extended(
         onPressed: () => _showBudgetCategoryDialog(),
@@ -539,6 +899,49 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                const Icon(Icons.domain, color: Color(0xFF1E3A8A)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'KOP: ${_project.contractorName}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        'Dir: ${_project.directorName} • NPWP: ${_project.npwp}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_isDirector)
+                  TextButton(
+                    onPressed: _showProjectKopDialog,
+                    child: const Text('Atur KOP'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // TOMBOL SAVE AS TUNGGAL
+        _buildSaveAsButton(),
+        const SizedBox(height: 18),
+
         const Text(
           'Peringatan Dini Proyek',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -650,50 +1053,41 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
           ),
         ),
         const SizedBox(height: 12),
-        if (_project.budgetItems.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Text(
-                'Belum ada pos anggaran pada proyek ini. Tekan "+ Pos RAB" untuk menambahkan.',
-              ),
-            ),
-          )
-        else
-          ..._project.budgetItems.map((item) {
-            Color badgeColor = Colors.green;
-            if (item.statusLabel == 'Overbudget') badgeColor = Colors.red;
-            if (item.statusLabel == 'Waspada') badgeColor = Colors.orange;
+        ..._project.budgetItems.map((item) {
+          Color badgeColor = Colors.green;
+          if (item.statusLabel == 'Overbudget') badgeColor = Colors.red;
+          if (item.statusLabel == 'Waspada') badgeColor = Colors.orange;
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.category,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                            ),
+          return Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.category,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
                           ),
                         ),
-                        Chip(
-                          label: Text(
-                            item.statusLabel,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                            ),
+                      ),
+                      Chip(
+                        label: Text(
+                          item.statusLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
                           ),
-                          backgroundColor: badgeColor,
-                          padding: EdgeInsets.zero,
                         ),
+                        backgroundColor: badgeColor,
+                        padding: EdgeInsets.zero,
+                      ),
+                      if (_isDirector)
                         PopupMenuButton<String>(
                           onSelected: (val) {
                             if (val == 'edit') {
@@ -716,47 +1110,47 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                             ),
                           ],
                         ),
-                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text('RAB Kontrak   : ${formatRupiah(item.rabAmount)}'),
+                  Text('Aktual Keluar : ${formatRupiah(item.actualSpent)}'),
+                  Text(
+                    'Sisa Pos Biaya: ${formatRupiah(item.remaining)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: item.remaining < 0 ? Colors.red : Colors.black87,
                     ),
-                    const SizedBox(height: 4),
-                    Text('RAB Kontrak   : ${formatRupiah(item.rabAmount)}'),
-                    Text('Aktual Keluar : ${formatRupiah(item.actualSpent)}'),
-                    Text(
-                      'Sisa Pos Biaya: ${formatRupiah(item.remaining)}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: item.remaining < 0 ? Colors.red : Colors.black87,
+                  ),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: (item.usagePercent / 100).clamp(0.0, 1.0),
+                    color: badgeColor,
+                    minHeight: 8,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => _showExpenseHistorySheet(item),
+                        icon: const Icon(Icons.receipt_long, size: 18),
+                        label: Text('Riwayat (${item.expenses.length})'),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(
-                      value: (item.usagePercent / 100).clamp(0.0, 1.0),
-                      color: badgeColor,
-                      minHeight: 8,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => _showExpenseHistorySheet(item),
-                          icon: const Icon(Icons.receipt_long, size: 18),
-                          label: Text('Riwayat (${item.expenses.length})'),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          onPressed: () => _showAddExpenseDialog(item),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Catat Keluar'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => _showAddExpenseDialog(item),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Catat Keluar'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            );
-          }),
+            ),
+          );
+        }),
       ],
     );
   }
@@ -779,17 +1173,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
           style: TextStyle(fontSize: 12, color: Colors.black54),
         ),
         const SizedBox(height: 12),
-        if (sortedTasks.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Text(
-                'Belum ada item pekerjaan. Tekan "+ Pekerjaan" untuk menambahkan.',
-              ),
-            ),
-          )
-        else
-          ...sortedTasks.map((task) => _buildTaskCard(task, isCompact: false)),
+        ...sortedTasks.map((task) => _buildTaskCard(task, isCompact: false)),
       ],
     );
   }
@@ -829,7 +1213,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                   backgroundColor: statusColor,
                   padding: EdgeInsets.zero,
                 ),
-                if (!isCompact)
+                if (!isCompact && _isDirector)
                   PopupMenuButton<String>(
                     onSelected: (val) {
                       if (val == 'edit') {

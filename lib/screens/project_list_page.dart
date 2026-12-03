@@ -12,14 +12,16 @@ class ProjectListPage extends StatefulWidget {
 }
 
 class _ProjectListPageState extends State<ProjectListPage> {
-  static const String _storageKey = 'kontrak_guard_projects_v2';
+  static const String _storageKey = 'kontrak_guard_projects_v4';
+
   late List<ProjectModel> _projects;
+  bool _isDirectorMode = true;
 
   @override
   void initState() {
     super.initState();
     _projects = _defaultProjects();
-    _loadProjects();
+    _loadAllData();
   }
 
   List<ProjectModel> _defaultProjects() => [
@@ -28,6 +30,9 @@ class _ProjectListPageState extends State<ProjectListPage> {
           projectName: 'Pengecoran Jalan Ruas Betung - Sekayu',
           contractorName: 'CV. Agoestien',
           location: 'Kab. Musi Banyuasin, Sumsel',
+          directorName: 'H. Agoestien, S.T.',
+          npwp: '02.458.912.3-301.000',
+          companyAddress: 'Jl. Kol. H. Burlian No. 45, Palembang, Sumsel',
           isCompleted: false,
           budgetItems: [
             BudgetItem(
@@ -105,6 +110,9 @@ class _ProjectListPageState extends State<ProjectListPage> {
           projectName: 'Peningkatan Jalan Poros & Saluran Drainase',
           contractorName: 'CV. Putra Bersaudara',
           location: 'Kab. Banyuasin, Sumsel',
+          directorName: 'Ir. Ahmad Putra',
+          npwp: '03.719.440.1-306.000',
+          companyAddress: 'Jl. Palembang - Betung Km. 18, Banyuasin, Sumsel',
           isCompleted: false,
           budgetItems: [
             BudgetItem(
@@ -148,11 +156,12 @@ class _ProjectListPageState extends State<ProjectListPage> {
         ),
       ];
 
-  Future<void> _loadProjects() async {
+  Future<void> _loadAllData() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
-    if (raw != null) {
-      final decoded = jsonDecode(raw) as List;
+    final rawProjects = prefs.getString(_storageKey);
+
+    if (rawProjects != null) {
+      final decoded = jsonDecode(rawProjects) as List;
       setState(() {
         _projects = decoded.map((e) => ProjectModel.fromJson(e)).toList();
       });
@@ -175,7 +184,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
     });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Daftar proyek dikembalikan ke simulasi awal.')),
+        const SnackBar(content: Text('Data dikembalikan ke simulasi awal.')),
       );
     }
   }
@@ -198,7 +207,6 @@ class _ProjectListPageState extends State<ProjectListPage> {
                 controller: nameCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Nama Proyek Tender (LPSE)',
-                  hintText: 'Misal: Pengecoran Jalan Lingkar Timur',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -206,8 +214,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
               TextField(
                 controller: contractorCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Nama Perusahaan Kontraktor',
-                  hintText: 'Misal: CV. Agoestien',
+                  labelText: 'Nama Badan Usaha / CV (Judul KOP)',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -216,7 +223,6 @@ class _ProjectListPageState extends State<ProjectListPage> {
                 controller: locCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Lokasi Proyek',
-                  hintText: 'Misal: Palembang, Sumsel',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -269,9 +275,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Proyek?'),
-        content: Text(
-          'Yakin ingin menghapus "${project.projectName}"? Seluruh data RAB dan progres di dalamnya akan terhapus.',
-        ),
+        content: Text('Yakin ingin menghapus "${project.projectName}"?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -295,14 +299,28 @@ class _ProjectListPageState extends State<ProjectListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final activeCount = _projects.where((p) => !p.isCompleted).length;
-    final doneCount = _projects.where((p) => p.isCompleted).length;
+    final activeProjects = _projects.where((p) => !p.isCompleted).toList();
+    final totalAllRab =
+        activeProjects.fold(0.0, (sum, p) => sum + p.totalRab);
+    final totalAllSpent =
+        activeProjects.fold(0.0, (sum, p) => sum + p.totalSpent);
+    final totalCriticalItems =
+        activeProjects.fold(0, (sum, p) => sum + p.criticalBudgetCount);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'KontrakGuard',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: const Row(
+          children: [
+            Text(
+              'KontrakGuard',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
+            SizedBox(width: 6),
+            Badge(
+              label: Text('ENTERPRISE'),
+              backgroundColor: Color(0xFFD97706),
+            ),
+          ],
         ),
         backgroundColor: Theme.of(context).colorScheme.primaryContainer,
         actions: [
@@ -313,38 +331,128 @@ class _ProjectListPageState extends State<ProjectListPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showProjectFormDialog(),
-        icon: const Icon(Icons.add_business),
-        label: const Text('Proyek Baru'),
-      ),
+      floatingActionButton: _isDirectorMode
+          ? FloatingActionButton.extended(
+              onPressed: () => _showProjectFormDialog(),
+              icon: const Icon(Icons.add_business),
+              label: const Text('Proyek Baru'),
+            )
+          : null,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
         children: [
-          const Text(
-            'Pilih Proyek Kontraktor',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '$activeCount Proyek Berjalan • $doneCount Proyek Selesai',
-            style: const TextStyle(fontSize: 13, color: Colors.black54),
-          ),
-          const SizedBox(height: 14),
-          if (_projects.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(
-                  child: Text(
-                    'Belum ada proyek. Tekan tombol "+ Proyek Baru" di bawah.',
-                    textAlign: TextAlign.center,
+          Card(
+            color: _isDirectorMode
+                ? Colors.indigo.shade50
+                : Colors.amber.shade50,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    _isDirectorMode ? Icons.verified_user : Icons.engineering,
+                    color: _isDirectorMode
+                        ? Colors.indigo.shade900
+                        : Colors.amber.shade900,
                   ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _isDirectorMode
+                              ? 'Akses: Direktur / Pimpinan'
+                              : 'Akses: Admin Lapangan',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Text(
+                          _isDirectorMode
+                              ? 'Kontrol penuh, atur KOP, cetak PDF & Word'
+                              : 'Hanya input pengeluaran & update progres',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: _isDirectorMode,
+                    onChanged: (val) => setState(() => _isDirectorMode = val),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          if (_isDirectorMode) ...[
+            Card(
+              color: const Color(0xFF0F172A),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'REKAP KEUANGAN LINTAS PROYEK AKTIF',
+                      style: TextStyle(
+                        color: Colors.amber,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      formatRupiah(totalAllRab),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const Text(
+                      'Total Nilai Kontrak LPSE Berjalan',
+                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                    ),
+                    const Divider(color: Colors.white24, height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Terpakai: ${formatRupiah(totalAllSpent)}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                        Text(
+                          '$totalCriticalItems Pos Biaya Kritis',
+                          style: TextStyle(
+                            color: totalCriticalItems > 0
+                                ? Colors.redAccent
+                                : Colors.greenAccent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            )
-          else
-            ..._projects.map((project) => _buildProjectCard(project)),
+            ),
+            const SizedBox(height: 14),
+          ],
+
+          const Text(
+            'Daftar Proyek Kontraktor',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          ..._projects.map((project) => _buildProjectCard(project)),
         ],
       ),
     );
@@ -355,8 +463,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
         (project.criticalBudgetCount > 0 || project.delayedTaskCount > 0);
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      elevation: project.isCompleted ? 0.5 : 2,
+      margin: const EdgeInsets.only(bottom: 12),
       color: project.isCompleted ? Colors.grey.shade100 : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -366,6 +473,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
             MaterialPageRoute(
               builder: (_) => MainDashboardPage(
                 project: project,
+                isDirectorMode: _isDirectorMode,
                 onDataChanged: () {
                   _saveProjects();
                   setState(() {});
@@ -411,14 +519,13 @@ class _ProjectListPageState extends State<ProjectListPage> {
                         Text(
                           project.projectName,
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.bold,
                             decoration: project.isCompleted
                                 ? TextDecoration.lineThrough
                                 : null,
                           ),
                         ),
-                        const SizedBox(height: 2),
                         Text(
                           project.location,
                           style: const TextStyle(
@@ -429,75 +536,58 @@ class _ProjectListPageState extends State<ProjectListPage> {
                       ],
                     ),
                   ),
-                  PopupMenuButton<String>(
-                    onSelected: (value) {
-                      if (value == 'toggle_done') {
-                        setState(() {
-                          project.isCompleted = !project.isCompleted;
-                        });
-                        _saveProjects();
-                      } else if (value == 'edit') {
-                        _showProjectFormDialog(existing: project);
-                      } else if (value == 'delete') {
-                        _confirmDeleteProject(project);
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      PopupMenuItem(
-                        value: 'toggle_done',
-                        child: Row(
-                          children: [
-                            Icon(
-                              project.isCompleted
-                                  ? Icons.replay
-                                  : Icons.check_circle_outline,
-                              size: 18,
-                              color: Colors.teal,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              project.isCompleted
-                                  ? 'Buka Kembali Proyek'
-                                  : 'Tandai Proyek Selesai',
-                            ),
-                          ],
+                  if (_isDirectorMode)
+                    PopupMenuButton<String>(
+                      onSelected: (value) {
+                        if (value == 'toggle_done') {
+                          setState(() {
+                            project.isCompleted = !project.isCompleted;
+                          });
+                          _saveProjects();
+                        } else if (value == 'edit') {
+                          _showProjectFormDialog(existing: project);
+                        } else if (value == 'delete') {
+                          _confirmDeleteProject(project);
+                        }
+                      },
+                      itemBuilder: (ctx) => [
+                        PopupMenuItem(
+                          value: 'toggle_done',
+                          child: Text(
+                            project.isCompleted
+                                ? 'Buka Kembali Proyek'
+                                : 'Tandai Proyek Selesai',
+                          ),
                         ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'edit',
-                        child: Row(
-                          children: [
-                            Icon(Icons.edit_outlined, size: 18),
-                            SizedBox(width: 8),
-                            Text('Edit Info Proyek'),
-                          ],
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Text('Edit Info Proyek'),
                         ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                            SizedBox(width: 8),
-                            Text('Hapus Proyek', style: TextStyle(color: Colors.red)),
-                          ],
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Text(
+                            'Hapus Proyek',
+                            style: TextStyle(color: Colors.red),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                 ],
               ),
-              const Divider(height: 20),
+              const Divider(height: 18),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Total RAB: ${formatRupiah(project.totalRab)}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    'RAB: ${formatRupiah(project.totalRab)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   if (project.isCompleted)
                     const Text(
-                      'STATUS: SELESAI',
+                      'SELESAI',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -523,18 +613,6 @@ class _ProjectListPageState extends State<ProjectListPage> {
                       ),
                     ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  'Ketuk untuk masuk ke detail RAB & Progres →',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
               ),
             ],
           ),

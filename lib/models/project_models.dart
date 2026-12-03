@@ -120,8 +120,11 @@ class WorkTask {
 class ProjectModel {
   final String id;
   String projectName;
-  String contractorName;
+  String contractorName; // Juga dipakai sebagai judul KOP perusahaan
   String location;
+  String directorName; // KOP per proyek
+  String npwp; // KOP per proyek
+  String companyAddress; // KOP per proyek
   bool isCompleted;
   final List<BudgetItem> budgetItems;
   final List<WorkTask> workTasks;
@@ -131,6 +134,9 @@ class ProjectModel {
     required this.projectName,
     required this.contractorName,
     required this.location,
+    this.directorName = 'Direktur Utama',
+    this.npwp = '02.458.912.3-301.000',
+    this.companyAddress = 'Palembang, Sumatera Selatan',
     this.isCompleted = false,
     required this.budgetItems,
     required this.workTasks,
@@ -155,6 +161,9 @@ class ProjectModel {
         'projectName': projectName,
         'contractorName': contractorName,
         'location': location,
+        'directorName': directorName,
+        'npwp': npwp,
+        'companyAddress': companyAddress,
         'isCompleted': isCompleted,
         'budgetItems': budgetItems.map((b) => b.toJson()).toList(),
         'workTasks': workTasks.map((t) => t.toJson()).toList(),
@@ -165,6 +174,9 @@ class ProjectModel {
         projectName: json['projectName'],
         contractorName: json['contractorName'],
         location: json['location'],
+        directorName: json['directorName'] ?? 'Direktur Utama',
+        npwp: json['npwp'] ?? '02.458.912.3-301.000',
+        companyAddress: json['companyAddress'] ?? 'Palembang, Sumatera Selatan',
         isCompleted: json['isCompleted'] ?? false,
         budgetItems: (json['budgetItems'] as List)
             .map((b) => BudgetItem.fromJson(b))
