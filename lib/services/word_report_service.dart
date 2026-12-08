@@ -15,7 +15,8 @@ class WordReportService {
 
     final documentXml = _buildDocumentXml(project, dateStr);
 
-    const contentTypesXml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    const contentTypesXml =
+        '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
@@ -42,12 +43,15 @@ class WordReportService {
       throw Exception('Gagal mengompresi dokumen Word (.docx).');
     }
 
-    final defaultBase = 'Laporan_${project.contractorName.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')}';
-    final baseName = (customFileName != null && customFileName.trim().isNotEmpty)
+    final defaultBase =
+        'Laporan_${project.contractorName.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')}';
+    final baseName =
+        (customFileName != null && customFileName.trim().isNotEmpty)
         ? customFileName.trim()
         : defaultBase;
-    final fileName =
-        baseName.toLowerCase().endsWith('.docx') ? baseName : '$baseName.docx';
+    final fileName = baseName.toLowerCase().endsWith('.docx')
+        ? baseName
+        : '$baseName.docx';
 
     return await saveAndOpenBytesFile(
       bytes: encodedZip,
@@ -200,7 +204,7 @@ class WordReportService {
       '<w:tr>${_cell('Item Pekerjaan', bold: true, fillHex: '1E3A8A', textColor: 'FFFFFF')}${_cell('Jadwal', bold: true, fillHex: '1E3A8A', textColor: 'FFFFFF')}${_cell('Target', bold: true, fillHex: '1E3A8A', textColor: 'FFFFFF')}${_cell('Aktual', bold: true, fillHex: '1E3A8A', textColor: 'FFFFFF')}${_cell('Selisih', bold: true, fillHex: '1E3A8A', textColor: 'FFFFFF')}${_cell('Status', bold: true, fillHex: '1E3A8A', textColor: 'FFFFFF')}</w:tr>',
       ...project.workTasks.map(
         (t) =>
-            '<w:tr>${_cell(t.title)}${_cell(t.weekLabel)}${_cell('${t.targetProgress.toStringAsFixed(0)}%')}${_cell('${t.effectiveProgress.toStringAsFixed(0)}%')}${_cell('${t.variance >= 0 ? "+" : ""}${t.variance.toStringAsFixed(0)}%')}${_cell(t.statusLabel, bold: t.statusLabel == 'Terlambat')}</w:tr>',
+            '<w:tr>${_cell(t.title)}${_cell(formatTanggalIndo(t.deadlineDate))}${_cell('${t.expectedProgressByDate.toStringAsFixed(0)}%')}${_cell('${t.effectiveProgress.toStringAsFixed(0)}%')}${_cell('${t.variance >= 0 ? "+" : ""}${t.variance.toStringAsFixed(0)}%')}${_cell(t.statusLabel, bold: t.isOverdue || t.statusLabel == 'Terlambat')}</w:tr>',
       ),
     ];
 

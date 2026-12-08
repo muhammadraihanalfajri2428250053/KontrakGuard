@@ -2,159 +2,148 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/project_models.dart';
+import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import 'dashboard_page.dart';
+import 'login_page.dart';
 
 class ProjectListPage extends StatefulWidget {
-  const ProjectListPage({super.key});
+  final AppUser currentUser;
+
+  const ProjectListPage({super.key, required this.currentUser});
 
   @override
   State<ProjectListPage> createState() => _ProjectListPageState();
 }
 
 class _ProjectListPageState extends State<ProjectListPage> {
-  static const String _storageKey = 'kontrak_guard_projects_v4';
+  static const String _storageKey = 'kontrak_guard_projects_v5';
 
   late List<ProjectModel> _projects;
+  List<AppNotificationItem> _notifications = [];
   bool _isDirectorMode = true;
 
   @override
   void initState() {
     super.initState();
     _projects = _defaultProjects();
+    _refreshNotifications(pushSystemAlert: false);
     _loadAllData();
   }
 
-  List<ProjectModel> _defaultProjects() => [
-        ProjectModel(
-          id: 'P1',
-          projectName: 'Pengecoran Jalan Ruas Betung - Sekayu',
-          contractorName: 'CV. Agoestien',
-          location: 'Kab. Musi Banyuasin, Sumsel',
-          directorName: 'H. Agoestien, S.T.',
-          npwp: '02.458.912.3-301.000',
-          companyAddress: 'Jl. Kol. H. Burlian No. 45, Palembang, Sumsel',
-          isCompleted: false,
-          budgetItems: [
-            BudgetItem(
-              id: 'B1',
-              category: 'Material Beton Ready Mix K-350',
-              rabAmount: 1200000000,
-              expenses: [
-                ExpenseRecord(
-                  id: 'E1',
-                  description: 'Batching Plant Tahap 1 (180 m3)',
-                  amount: 650000000,
-                  dateLabel: '10 Nov 2026',
-                ),
-                ExpenseRecord(
-                  id: 'E2',
-                  description: 'Batching Plant Tahap 2 (125 m3)',
-                  amount: 460000000,
-                  dateLabel: '18 Nov 2026',
-                ),
-              ],
-            ),
-            BudgetItem(
-              id: 'B2',
-              category: 'Sewa Truk Mixer & Alat Berat Cor',
-              rabAmount: 450000000,
-              expenses: [
-                ExpenseRecord(
-                  id: 'E3',
-                  description: 'Sewa Concrete Pump & Vibrator',
-                  amount: 250000000,
-                  dateLabel: '12 Nov 2026',
-                ),
-                ExpenseRecord(
-                  id: 'E4',
-                  description: 'Lembur Truk Molen & BBM Solar',
-                  amount: 225000000,
-                  dateLabel: '20 Nov 2026',
-                ),
-              ],
-            ),
-            BudgetItem(
-              id: 'B3',
-              category: 'Upah Pekerja Konstruksi & Mandor',
-              rabAmount: 350000000,
-              expenses: [
-                ExpenseRecord(
-                  id: 'E5',
-                  description: 'Upah Borongan Minggu 1 - 2',
-                  amount: 210000000,
-                  dateLabel: '15 Nov 2026',
-                ),
-              ],
-            ),
-          ],
-          workTasks: [
-            WorkTask(
-              id: 'W101',
-              title: 'Pemadatan Lapis Pondasi Agregat (LPA)',
-              weekLabel: 'Minggu ke-2',
-              targetProgress: 100,
-              actualProgress: 100,
-              isCompleted: true,
-            ),
-            WorkTask(
-              id: 'W102',
-              title: 'Pengecoran Rigid Pavement Segmen 1',
-              weekLabel: 'Minggu ke-3',
-              targetProgress: 60,
-              actualProgress: 55,
-            ),
-          ],
-        ),
-        ProjectModel(
-          id: 'P2',
-          projectName: 'Peningkatan Jalan Poros & Saluran Drainase',
-          contractorName: 'CV. Putra Bersaudara',
-          location: 'Kab. Banyuasin, Sumsel',
-          directorName: 'Ir. Ahmad Putra',
-          npwp: '03.719.440.1-306.000',
-          companyAddress: 'Jl. Palembang - Betung Km. 18, Banyuasin, Sumsel',
-          isCompleted: false,
-          budgetItems: [
-            BudgetItem(
-              id: 'B201',
-              category: 'Material Besi Wiremesh & Bekisting',
-              rabAmount: 600000000,
-              expenses: [
-                ExpenseRecord(
-                  id: 'E201',
-                  description: 'Pembelian Wiremesh M8 & Besi Dowel',
-                  amount: 390000000,
-                  dateLabel: '14 Nov 2026',
-                ),
-              ],
-            ),
-          ],
-          workTasks: [
-            WorkTask(
-              id: 'W1',
-              title: 'Pembesian & Pemasangan Bekisting Jalan',
-              weekLabel: 'Minggu ke-3',
-              targetProgress: 50,
-              actualProgress: 30,
-            ),
-            WorkTask(
-              id: 'W2',
-              title: 'Pengecoran Pondasi & Saluran Drainase',
-              weekLabel: 'Minggu ke-3',
-              targetProgress: 70,
-              actualProgress: 62,
-            ),
-            WorkTask(
-              id: 'W3',
-              title: 'Pembersihan Lahan & Pengukuran Awal',
-              weekLabel: 'Minggu ke-1',
-              targetProgress: 100,
-              actualProgress: 100,
-              isCompleted: true,
-            ),
-          ],
-        ),
-      ];
+  List<ProjectModel> _defaultProjects() {
+    final now = DateTime.now();
+    return [
+      ProjectModel(
+        id: 'P1',
+        projectName: 'Pengecoran Jalan Ruas Betung - Sekayu',
+        contractorName: 'CV. Agoestien',
+        location: 'Kab. Musi Banyuasin, Sumsel',
+        directorName: 'H. Agoestien, S.T.',
+        npwp: '02.458.912.3-301.000',
+        companyAddress: 'Jl. Kol. H. Burlian No. 45, Palembang, Sumsel',
+        isCompleted: false,
+        budgetItems: [
+          BudgetItem(
+            id: 'B1',
+            category: 'Material Beton Ready Mix K-350',
+            rabAmount: 1200000000,
+            expenses: [
+              ExpenseRecord(
+                id: 'E1',
+                description: 'Batching Plant Tahap 1 (180 m3)',
+                amount: 650000000,
+                dateLabel: formatTanggalIndo(now.subtract(const Duration(days: 8))),
+              ),
+              ExpenseRecord(
+                id: 'E2',
+                description: 'Batching Plant Tahap 2 (125 m3)',
+                amount: 460000000,
+                dateLabel: formatTanggalIndo(now.subtract(const Duration(days: 2))),
+              ),
+            ],
+          ),
+          BudgetItem(
+            id: 'B2',
+            category: 'Sewa Truk Mixer & Alat Berat Cor',
+            rabAmount: 450000000,
+            expenses: [
+              ExpenseRecord(
+                id: 'E3',
+                description: 'Sewa Concrete Pump & Vibrator',
+                amount: 250000000,
+                dateLabel: formatTanggalIndo(now.subtract(const Duration(days: 6))),
+              ),
+              ExpenseRecord(
+                id: 'E4',
+                description: 'Lembur Truk Molen & BBM Solar',
+                amount: 225000000,
+                dateLabel: formatTanggalIndo(now.subtract(const Duration(days: 1))),
+              ),
+            ],
+          ),
+        ],
+        workTasks: [
+          WorkTask(
+            id: 'W101',
+            title: 'Pemadatan Lapis Pondasi Agregat (LPA)',
+            startDate: now.subtract(const Duration(days: 14)),
+            deadlineDate: now.subtract(const Duration(days: 4)),
+            actualProgress: 100,
+            isCompleted: true,
+          ),
+          WorkTask(
+            id: 'W102',
+            title: 'Pengecoran Rigid Pavement Segmen 1',
+            startDate: now.subtract(const Duration(days: 8)),
+            deadlineDate: now.add(const Duration(days: 2)), // H-2 Deadline!
+            actualProgress: 55,
+          ),
+        ],
+      ),
+      ProjectModel(
+        id: 'P2',
+        projectName: 'Peningkatan Jalan Poros & Saluran Drainase',
+        contractorName: 'CV. Putra Bersaudara',
+        location: 'Kab. Banyuasin, Sumsel',
+        directorName: 'Ir. Ahmad Putra',
+        npwp: '03.719.440.1-306.000',
+        companyAddress: 'Jl. Palembang - Betung Km. 18, Banyuasin, Sumsel',
+        isCompleted: false,
+        budgetItems: [
+          BudgetItem(
+            id: 'B201',
+            category: 'Material Besi Wiremesh & Bekisting',
+            rabAmount: 600000000,
+            expenses: [
+              ExpenseRecord(
+                id: 'E201',
+                description: 'Pembelian Wiremesh M8 & Besi Dowel',
+                amount: 390000000,
+                dateLabel: formatTanggalIndo(now.subtract(const Duration(days: 5))),
+              ),
+            ],
+          ),
+        ],
+        workTasks: [
+          WorkTask(
+            id: 'W1',
+            title: 'Pembesian & Pemasangan Bekisting Jalan',
+            startDate: now.subtract(const Duration(days: 12)),
+            deadlineDate: now.subtract(const Duration(days: 2)), // Lewat deadline 2 hari!
+            actualProgress: 30,
+          ),
+          WorkTask(
+            id: 'W2',
+            title: 'Pengecoran Pondasi & Saluran Drainase',
+            startDate: now.subtract(const Duration(days: 5)),
+            deadlineDate: now.add(const Duration(days: 10)),
+            actualProgress: 35,
+          ),
+        ],
+      ),
+    ];
+  }
 
   Future<void> _loadAllData() async {
     final prefs = await SharedPreferences.getInstance();
@@ -166,6 +155,17 @@ class _ProjectListPageState extends State<ProjectListPage> {
         _projects = decoded.map((e) => ProjectModel.fromJson(e)).toList();
       });
     }
+    _refreshNotifications(pushSystemAlert: true);
+  }
+
+  void _refreshNotifications({required bool pushSystemAlert}) {
+    final alerts = NotificationService.evaluateRealtimeNotifications(_projects);
+    setState(() {
+      _notifications = alerts;
+    });
+    if (pushSystemAlert && alerts.isNotEmpty) {
+      NotificationService.pushAndroidSystemAlert(alerts);
+    }
   }
 
   Future<void> _saveProjects() async {
@@ -174,6 +174,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
       _storageKey,
       jsonEncode(_projects.map((p) => p.toJson()).toList()),
     );
+    _refreshNotifications(pushSystemAlert: true);
   }
 
   Future<void> _resetDemo() async {
@@ -182,11 +183,133 @@ class _ProjectListPageState extends State<ProjectListPage> {
     setState(() {
       _projects = _defaultProjects();
     });
+    _refreshNotifications(pushSystemAlert: false);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Data dikembalikan ke simulasi awal.')),
+        const SnackBar(content: Text('Data dikembalikan ke simulasi real-time.')),
       );
     }
+  }
+
+  Future<void> _handleLogout() async {
+    await AuthService.signOut();
+    if (mounted) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+      );
+    }
+  }
+
+  void _showNotificationsSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        builder: (_, scrollCtrl) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.notifications_active, color: Color(0xFF1D4ED8)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Notifikasi Real-Time (${_notifications.length})',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    formatTanggalIndo(DateTime.now()),
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                ],
+              ),
+              const Divider(),
+              if (_notifications.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: Text('Semua proyek berjalan tepat waktu & sesuai RAB.'),
+                  ),
+                )
+              else
+                Expanded(
+                  child: ListView.builder(
+                    controller: scrollCtrl,
+                    itemCount: _notifications.length,
+                    itemBuilder: (_, idx) {
+                      final item = _notifications[idx];
+                      return Card(
+                        color: item.isUrgent
+                            ? Colors.red.shade50
+                            : Colors.amber.shade50,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: ListTile(
+                          leading: Icon(
+                            item.isUrgent
+                                ? Icons.alarm_off
+                                : Icons.notification_important,
+                            color: item.isUrgent
+                                ? Colors.red.shade800
+                                : Colors.orange.shade800,
+                          ),
+                          title: Text(
+                            '${item.contractorName} • ${item.title}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: item.isUrgent
+                                  ? Colors.red.shade900
+                                  : Colors.orange.shade900,
+                            ),
+                          ),
+                          subtitle: Text(
+                            item.message,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            final targetProj = _projects.firstWhere(
+                              (p) => p.id == item.projectId,
+                            );
+                            _openProject(targetProj);
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openProject(ProjectModel project) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MainDashboardPage(
+          project: project,
+          isDirectorMode: _isDirectorMode,
+          onDataChanged: () {
+            _saveProjects();
+            setState(() {});
+          },
+        ),
+      ),
+    );
+    _refreshNotifications(pushSystemAlert: false);
   }
 
   void _showProjectFormDialog({ProjectModel? existing}) {
@@ -249,6 +372,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
                         projectName: pName,
                         contractorName: cName,
                         location: loc.isEmpty ? 'Sumatera Selatan' : loc,
+                        directorName: widget.currentUser.displayName,
                         budgetItems: [],
                         workTasks: [],
                       ),
@@ -309,25 +433,49 @@ class _ProjectListPageState extends State<ProjectListPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'KontrakGuard',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            const Row(
+              children: [
+                Text(
+                  'KontrakGuard',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                ),
+                SizedBox(width: 6),
+                Badge(
+                  label: Text('ENTERPRISE'),
+                  backgroundColor: Color(0xFFD97706),
+                ),
+              ],
             ),
-            SizedBox(width: 6),
-            Badge(
-              label: Text('ENTERPRISE'),
-              backgroundColor: Color(0xFFD97706),
+            Text(
+              'Hari ini: ${formatTanggalIndo(DateTime.now())}',
+              style: const TextStyle(fontSize: 11),
             ),
           ],
         ),
         backgroundColor: Theme.of(context).colorScheme.primaryContainer,
         actions: [
+          // LONCENG NOTIFIKASI REAL-TIME DENGAN BADGE ANGKA
+          IconButton(
+            tooltip: 'Notifikasi Real-Time',
+            onPressed: _showNotificationsSheet,
+            icon: Badge(
+              isLabelVisible: _notifications.isNotEmpty,
+              label: Text('${_notifications.length}'),
+              child: const Icon(Icons.notifications),
+            ),
+          ),
           IconButton(
             tooltip: 'Reset Data Simulasi',
             icon: const Icon(Icons.restart_alt),
             onPressed: _resetDemo,
+          ),
+          IconButton(
+            tooltip: 'Keluar Akun Google',
+            icon: const Icon(Icons.logout),
+            onPressed: _handleLogout,
           ),
         ],
       ),
@@ -341,6 +489,37 @@ class _ProjectListPageState extends State<ProjectListPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
         children: [
+          // KARTU PROFIL AKUN GOOGLE TERDAFTAR
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: const Color(0xFF1E3A8A),
+                child: Text(
+                  widget.currentUser.displayName.isNotEmpty
+                      ? widget.currentUser.displayName[0].toUpperCase()
+                      : 'G',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              title: Text(
+                widget.currentUser.displayName,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              subtitle: Text(
+                'Akun Google: ${widget.currentUser.email}',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: const Chip(
+                label: Text('Terdaftar', style: TextStyle(fontSize: 11)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // SWITCH ROLE (DIREKTUR VS ADMIN LAPANGAN)
           Card(
             color: _isDirectorMode
                 ? Colors.indigo.shade50
@@ -371,7 +550,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
                         ),
                         Text(
                           _isDirectorMode
-                              ? 'Kontrol penuh, atur KOP, cetak PDF & Word'
+                              ? 'Kontrol penuh, atur KOP & Save As dokumen'
                               : 'Hanya input pengeluaran & update progres',
                           style: const TextStyle(fontSize: 11),
                         ),
@@ -467,22 +646,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
       color: project.isCompleted ? Colors.grey.shade100 : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => MainDashboardPage(
-                project: project,
-                isDirectorMode: _isDirectorMode,
-                onDataChanged: () {
-                  _saveProjects();
-                  setState(() {});
-                },
-              ),
-            ),
-          );
-          setState(() {});
-        },
+        onTap: () => _openProject(project),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -596,7 +760,7 @@ class _ProjectListPageState extends State<ProjectListPage> {
                     )
                   else if (hasAlert)
                     Text(
-                      '${project.criticalBudgetCount} Biaya Kritis • ${project.delayedTaskCount} Tertinggal',
+                      '${project.criticalBudgetCount} Biaya Kritis • ${project.delayedTaskCount} Deadline/Telat',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,

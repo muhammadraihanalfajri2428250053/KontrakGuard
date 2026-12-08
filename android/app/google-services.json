@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "3887621503",
+    "project_id": "kontrakguard",
+    "storage_bucket": "kontrakguard.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:3887621503:android:8b9b28c1dcadb4296fe64a",
+        "android_client_info": {
+          "package_name": "com.example.kontrak_guard"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHsMk46PQDDp4iPvOQIIThWYCQGXP40Vc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

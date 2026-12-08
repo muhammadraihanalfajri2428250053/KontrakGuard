@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/project_models.dart';
 import '../services/csv_report_service.dart';
+import '../services/notification_service.dart';
 import '../services/pdf_report_service.dart';
 import '../services/word_report_service.dart';
 
@@ -40,9 +41,68 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
       if (a.isCompleted != b.isCompleted) {
         return a.isCompleted ? 1 : -1;
       }
+      if (a.isOverdue != b.isOverdue) {
+        return a.isOverdue ? -1 : 1;
+      }
       return a.variance.compareTo(b.variance);
     });
     return sorted;
+  }
+
+  List<AppNotificationItem> get _projectAlerts =>
+      NotificationService.evaluateRealtimeNotifications([_project]);
+
+  void _showProjectAlertsSheet() {
+    final alerts = _projectAlerts;
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Notifikasi Proyek (${alerts.length})',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const Divider(),
+            if (alerts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Text('Tidak ada peringatan deadline atau anggaran.'),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: alerts.length,
+                  itemBuilder: (_, idx) {
+                    final a = alerts[idx];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        a.isUrgent
+                            ? Icons.alarm_off
+                            : Icons.notification_important,
+                        color: a.isUrgent ? Colors.red : Colors.orange,
+                      ),
+                      title: Text(
+                        a.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      subtitle: Text(a.message, style: const TextStyle(fontSize: 12)),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   // ==========================================
@@ -264,7 +324,6 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
     }
   }
 
-  // Tombol Save As: Putih saat diam, berubah BIRU SOLID saat hover atau ditekan
   Widget _buildSaveAsButton() {
     const primaryBlue = Color(0xFF1D4ED8);
     const darkNavy = Color(0xFF1E3A8A);
@@ -275,41 +334,43 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
         onPressed: _isExporting ? null : _showSaveAsDialog,
         icon: const Icon(Icons.save_as, size: 20),
         label: Text(
-          _isExporting ? 'Menyimpan Dokumen...' : 'Save As... (PDF / Word / Excel)',
+          _isExporting
+              ? 'Menyimpan Dokumen...'
+              : 'Save As... (PDF / Word / Excel)',
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
         ),
         style: ButtonStyle(
-          padding: const MaterialStatePropertyAll(
+          padding: const WidgetStatePropertyAll(
             EdgeInsets.symmetric(vertical: 14, horizontal: 20),
           ),
-          shape: MaterialStatePropertyAll(
+          shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
           ),
-          backgroundColor: MaterialStateProperty.resolveWith((states) {
-            if (states.contains(MaterialState.pressed) ||
-                states.contains(MaterialState.hovered) ||
-                states.contains(MaterialState.focused)) {
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.pressed) ||
+                states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
               return primaryBlue;
             }
             return Colors.white;
           }),
-          foregroundColor: MaterialStateProperty.resolveWith((states) {
-            if (states.contains(MaterialState.pressed) ||
-                states.contains(MaterialState.hovered) ||
-                states.contains(MaterialState.focused)) {
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.pressed) ||
+                states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
               return Colors.white;
             }
             return darkNavy;
           }),
-          side: MaterialStateProperty.resolveWith((states) {
-            if (states.contains(MaterialState.pressed) ||
-                states.contains(MaterialState.hovered) ||
-                states.contains(MaterialState.focused)) {
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.pressed) ||
+                states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
               return const BorderSide(color: primaryBlue, width: 1.5);
             }
             return const BorderSide(color: Color(0xFF94A3B8), width: 1.2);
           }),
-          overlayColor: const MaterialStatePropertyAll(Color(0xFF1E40AF)),
+          overlayColor: const WidgetStatePropertyAll(Color(0xFF1E40AF)),
         ),
       ),
     );
@@ -537,7 +598,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                     id: 'E${DateTime.now().millisecondsSinceEpoch}',
                     description: desc,
                     amount: amount,
-                    dateLabel: 'Hari ini',
+                    dateLabel: formatTanggalIndo(DateTime.now()),
                   ),
                 );
                 _notifyChanged();
@@ -623,101 +684,165 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
   }
 
   // ==========================================
-  // DIALOG KELOLA PEKERJAAN & PROGRES
+  // DIALOG KELOLA PEKERJAAN & DEADLINE REAL-TIME
   // ==========================================
 
   void _showWorkTaskDialog({WorkTask? existing}) {
+    final now = DateTime.now();
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final weekCtrl =
-        TextEditingController(text: existing?.weekLabel ?? 'Minggu ke-4');
-    double targetVal = existing?.targetProgress ?? 50;
-    double actualVal = existing?.actualProgress ?? 20;
+    DateTime startDate =
+        existing?.startDate ?? now.subtract(const Duration(days: 3));
+    DateTime deadlineDate =
+        existing?.deadlineDate ?? now.add(const Duration(days: 7));
+    double actualVal = existing?.actualProgress ?? 10;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(
-            existing == null ? 'Tambah Jadwal Pekerjaan' : 'Edit Pekerjaan',
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Item Pekerjaan',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: weekCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Periode Jadwal',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text('Target Jadwal: ${targetVal.toStringAsFixed(0)}%'),
-                Slider(
-                  value: targetVal,
-                  min: 0,
-                  max: 100,
-                  divisions: 20,
-                  onChanged: (v) => setDialogState(() => targetVal = v),
-                ),
-                Text('Progres Aktual: ${actualVal.toStringAsFixed(0)}%'),
-                Slider(
-                  value: actualVal,
-                  min: 0,
-                  max: 100,
-                  divisions: 20,
-                  onChanged: (v) => setDialogState(() => actualVal = v),
-                ),
-              ],
+        builder: (context, setDialogState) {
+          final previewTask = WorkTask(
+            id: 'preview',
+            title: titleCtrl.text,
+            startDate: startDate,
+            deadlineDate: deadlineDate,
+            actualProgress: actualVal,
+          );
+
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Tambah Jadwal & Deadline Pekerjaan'
+                  : 'Edit Jadwal & Deadline',
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final title = titleCtrl.text.trim();
-                if (title.isNotEmpty) {
-                  final week = weekCtrl.text.trim().isEmpty
-                      ? 'Minggu Berjalan'
-                      : weekCtrl.text.trim();
-                  if (existing == null) {
-                    _project.workTasks.add(
-                      WorkTask(
-                        id: 'W${DateTime.now().millisecondsSinceEpoch}',
-                        title: title,
-                        weekLabel: week,
-                        targetProgress: targetVal,
-                        actualProgress: actualVal,
-                        isCompleted: actualVal >= 100,
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Item Pekerjaan',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.play_arrow, color: Colors.green),
+                    title: const Text('Tanggal Mulai', style: TextStyle(fontSize: 12)),
+                    subtitle: Text(
+                      formatTanggalIndo(startDate),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: startDate,
+                          firstDate: DateTime(2024),
+                          lastDate: DateTime(2030),
+                        );
+                        if (picked != null) {
+                          setDialogState(() {
+                            startDate = picked;
+                            if (deadlineDate.isBefore(startDate)) {
+                              deadlineDate =
+                                  startDate.add(const Duration(days: 1));
+                            }
+                          });
+                        }
+                      },
+                      child: const Text('Pilih'),
+                    ),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.flag, color: Colors.red),
+                    title: const Text('Tanggal Deadline', style: TextStyle(fontSize: 12)),
+                    subtitle: Text(
+                      formatTanggalIndo(deadlineDate),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: deadlineDate,
+                          firstDate: startDate,
+                          lastDate: DateTime(2030),
+                        );
+                        if (picked != null) {
+                          setDialogState(() => deadlineDate = picked);
+                        }
+                      },
+                      child: const Text('Pilih'),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Target Progres Otomatis Hari Ini (${formatTanggalIndo(now)}): '
+                      '${previewTask.expectedProgressByDate.toStringAsFixed(0)}%',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1E3A8A),
                       ),
-                    );
-                  } else {
-                    existing.title = title;
-                    existing.weekLabel = week;
-                    existing.targetProgress = targetVal;
-                    existing.actualProgress = actualVal;
-                    if (actualVal >= 100) existing.isCompleted = true;
-                  }
-                  _notifyChanged();
-                  Navigator.pop(ctx);
-                }
-              },
-              child: const Text('Simpan'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Progres Aktual Saat Ini: ${actualVal.toStringAsFixed(0)}%'),
+                  Slider(
+                    value: actualVal,
+                    min: 0,
+                    max: 100,
+                    divisions: 100,
+                    onChanged: (v) => setDialogState(() => actualVal = v),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final title = titleCtrl.text.trim();
+                  if (title.isNotEmpty) {
+                    if (existing == null) {
+                      _project.workTasks.add(
+                        WorkTask(
+                          id: 'W${DateTime.now().millisecondsSinceEpoch}',
+                          title: title,
+                          startDate: startDate,
+                          deadlineDate: deadlineDate,
+                          actualProgress: actualVal,
+                          isCompleted: actualVal >= 100,
+                        ),
+                      );
+                    } else {
+                      existing.title = title;
+                      existing.startDate = startDate;
+                      existing.deadlineDate = deadlineDate;
+                      existing.actualProgress = actualVal;
+                      if (actualVal >= 100) existing.isCompleted = true;
+                    }
+                    _notifyChanged();
+                    Navigator.pop(ctx);
+                  }
+                },
+                child: const Text('Simpan'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -760,7 +885,11 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Target Jadwal: ${task.targetProgress.toStringAsFixed(0)}%'),
+              Text('Deadline: ${formatTanggalIndo(task.deadlineDate)}'),
+              Text(
+                'Target Ideal Hari Ini: ${task.expectedProgressByDate.toStringAsFixed(0)}%',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 12),
               Text(
                 'Progres Aktual: ${tempProgress.toStringAsFixed(0)}%',
@@ -810,6 +939,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
       _buildBudgetTab(),
       _buildProgressTab(),
     ];
+    final alertsCount = _projectAlerts.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -828,6 +958,15 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
         ),
         backgroundColor: Theme.of(context).colorScheme.primaryContainer,
         actions: [
+          IconButton(
+            tooltip: 'Notifikasi Deadline & Anggaran',
+            onPressed: _showProjectAlertsSheet,
+            icon: Badge(
+              isLabelVisible: alertsCount > 0,
+              label: Text('$alertsCount'),
+              child: const Icon(Icons.notifications),
+            ),
+          ),
           if (_isDirector)
             IconButton(
               tooltip: 'Atur KOP Proyek Ini',
@@ -860,7 +999,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
           NavigationDestination(
             icon: Icon(Icons.track_changes_outlined),
             selectedIcon: Icon(Icons.track_changes),
-            label: 'Progres',
+            label: 'Progres & Deadline',
           ),
         ],
       ),
@@ -880,7 +1019,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
       return FloatingActionButton.extended(
         onPressed: () => _showWorkTaskDialog(),
         icon: const Icon(Icons.add_task),
-        label: const Text('Pekerjaan'),
+        label: const Text('Pekerjaan & Deadline'),
       );
     }
     return null;
@@ -893,7 +1032,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
     final alertBudgets =
         _project.budgetItems.where((b) => b.usagePercent >= 80).toList();
     final priorityTasks = _prioritizedTasks
-        .where((t) => !t.isCompleted && t.variance < 0)
+        .where((t) => !t.isCompleted && (t.isOverdue || t.variance < 0 || t.daysRemaining <= 3))
         .toList();
 
     return ListView(
@@ -938,7 +1077,6 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
         ),
         const SizedBox(height: 10),
 
-        // TOMBOL SAVE AS TUNGGAL
         _buildSaveAsButton(),
         const SizedBox(height: 18),
 
@@ -999,7 +1137,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
         ),
         const SizedBox(height: 16),
         const Text(
-          'Prioritas Tindakan Lapangan',
+          'Prioritas Deadline & Tindakan Lapangan',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
@@ -1007,7 +1145,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
           const Card(
             child: Padding(
               padding: EdgeInsets.all(16),
-              child: Text('Tidak ada pekerjaan yang tertinggal dari jadwal.'),
+              child: Text('Semua pekerjaan sesuai jadwal tanggal & belum mendekati tenggat.'),
             ),
           )
         else
@@ -1156,7 +1294,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
   }
 
   // ==========================================
-  // TAB 3: KONTROL PROGRES PEKERJAAN
+  // TAB 3: KONTROL PROGRES & DEADLINE REAL-TIME
   // ==========================================
   Widget _buildProgressTab() {
     final sortedTasks = _prioritizedTasks;
@@ -1164,12 +1302,12 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       children: [
-        const Text(
-          'Daftar Item Pekerjaan',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        Text(
+          'Evaluasi Jadwal Real-Time (${formatTanggalIndo(DateTime.now())})',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const Text(
-          'Pekerjaan paling tertinggal muncul paling atas; yang selesai otomatis turun ke bawah.',
+          'Target progres dihitung otomatis berdasarkan tanggal mulai hingga deadline.',
           style: TextStyle(fontSize: 12, color: Colors.black54),
         ),
         const SizedBox(height: 12),
@@ -1181,7 +1319,9 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
   Widget _buildTaskCard(WorkTask task, {required bool isCompact}) {
     Color statusColor = Colors.green;
     if (task.statusLabel == 'Selesai') statusColor = Colors.teal;
-    if (task.statusLabel == 'Terlambat') statusColor = Colors.red;
+    if (task.statusLabel == 'Lewat Deadline' || task.statusLabel == 'Terlambat') {
+      statusColor = Colors.red;
+    }
     if (task.statusLabel == 'Waspada') statusColor = Colors.orange;
 
     return Card(
@@ -1225,7 +1365,7 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                     itemBuilder: (ctx) => const [
                       PopupMenuItem(
                         value: 'edit',
-                        child: Text('Edit Pekerjaan'),
+                        child: Text('Edit Jadwal & Deadline'),
                       ),
                       PopupMenuItem(
                         value: 'delete',
@@ -1238,15 +1378,33 @@ class _MainDashboardPageState extends State<MainDashboardPage> {
                   ),
               ],
             ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.event, size: 14, color: Colors.black54),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'Mulai: ${formatTanggalIndo(task.startDate)} • Deadline: ${formatTanggalIndo(task.deadlineDate)}',
+                    style: const TextStyle(color: Colors.black54, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
             Text(
-              'Jadwal: ${task.weekLabel}',
-              style: const TextStyle(color: Colors.black54, fontSize: 12),
+              'Status Waktu: ${task.deadlineCountdownText}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: task.isCompleted ? Colors.teal : statusColor,
+              ),
             ),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Target: ${task.targetProgress.toStringAsFixed(0)}%'),
+                Text('Target Hari Ini: ${task.expectedProgressByDate.toStringAsFixed(0)}%'),
                 Text('Aktual: ${task.effectiveProgress.toStringAsFixed(0)}%'),
                 Text(
                   'Selisih: ${task.variance >= 0 ? "+" : ""}${task.variance.toStringAsFixed(0)}%',

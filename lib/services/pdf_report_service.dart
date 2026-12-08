@@ -195,15 +195,17 @@ class PdfReportService {
                   (t) => pw.TableRow(
                     children: [
                       _tableCell(t.title),
-                      _tableCell(t.weekLabel),
-                      _tableCell('${t.targetProgress.toStringAsFixed(0)}%'),
+                      _tableCell(formatTanggalIndo(t.deadlineDate)),
+                      _tableCell(
+                        '${t.expectedProgressByDate.toStringAsFixed(0)}%',
+                      ),
                       _tableCell('${t.effectiveProgress.toStringAsFixed(0)}%'),
                       _tableCell(
                         '${t.variance >= 0 ? "+" : ""}${t.variance.toStringAsFixed(0)}%',
                       ),
                       _tableCell(
                         t.statusLabel,
-                        isBold: t.statusLabel == 'Terlambat',
+                        isBold: t.isOverdue || t.statusLabel == 'Terlambat',
                       ),
                     ],
                   ),
@@ -258,11 +260,13 @@ class PdfReportService {
       ),
     );
 
-    final baseName = (customFileName != null && customFileName.trim().isNotEmpty)
+    final baseName =
+        (customFileName != null && customFileName.trim().isNotEmpty)
         ? customFileName.trim()
         : 'Laporan_${project.contractorName.replaceAll(' ', '_')}';
-    final finalPdfName =
-        baseName.toLowerCase().endsWith('.pdf') ? baseName : '$baseName.pdf';
+    final finalPdfName = baseName.toLowerCase().endsWith('.pdf')
+        ? baseName
+        : '$baseName.pdf';
 
     await Printing.layoutPdf(
       onLayout: (PdfPageFormat format) async => pdf.save(),
@@ -279,7 +283,10 @@ class PdfReportService {
             width: 130,
             child: pw.Text(
               label,
-              style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold),
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+              ),
             ),
           ),
           pw.Text(': $value', style: const pw.TextStyle(fontSize: 9.5)),
